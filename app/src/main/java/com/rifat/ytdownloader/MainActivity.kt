@@ -122,7 +122,7 @@ class MainActivity : AppCompatActivity() {
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
             if (!shared.isNullOrEmpty()) {
-                val urlMatch = Regex("https?://\S+").find(shared)?.value ?: shared
+                val urlMatch = Regex("https?://\\S+").find(shared)?.value ?: shared
                 urlInput.setText(urlMatch)
             }
         }
