@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -20,6 +21,7 @@ import androidx.core.content.ContextCompat
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.chip.ChipGroup
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.textfield.TextInputEditText
 import com.yausername.youtubedl_android.YoutubeDL
@@ -30,7 +32,10 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : AppCompatActivity() {
 
@@ -98,6 +103,7 @@ class MainActivity : AppCompatActivity() {
 
         handleShareIntent(intent)
         refreshRecentDownloads()
+        checkForAppUpdate()
 
         modeGroup.setOnCheckedStateChangeListener { _, checkedIds ->
             val isAudio = checkedIds.contains(R.id.chipAudio) || checkedIds.contains(R.id.chipM4a)
@@ -360,6 +366,57 @@ class MainActivity : AppCompatActivity() {
                 statusText.text = "Update failed: ${e.message}"
             } finally {
                 updateBtn.isEnabled = true
+            }
+        }
+    }
+
+    private fun checkForAppUpdate() {
+        scope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val conn = URL("https://api.github.com/repos/M0hammadRifat/YTD/releases/latest")
+                        .openConnection() as HttpURLConnection
+                    conn.requestMethod = "GET"
+                    conn.setRequestProperty("Accept", "application/vnd.github.v3+json")
+                    conn.connectTimeout = 5000
+                    conn.readTimeout = 5000
+                    if (conn.responseCode == 200) {
+                        conn.inputStream.bufferedReader().use { it.readText() }
+                    } else null
+                } ?: return@launch
+
+                val json = JSONObject(result)
+                val tag = json.optString("tag_name", "")
+                val latestVer = tag.removePrefix("v").substringBefore("-")
+                val currentVer = packageManager.getPackageInfo(packageName, 0).versionName ?: "1.2.0"
+
+                if (latestVer.isNotEmpty() && latestVer != currentVer) {
+                    var downloadUrl = json.optString("html_url", "https://github.com/M0hammadRifat/YTD/releases")
+                    val assets = json.optJSONArray("assets")
+                    if (assets != null && assets.length() > 0) {
+                        for (i in 0 until assets.length()) {
+                            val asset = assets.getJSONObject(i)
+                            val assetUrl = asset.optString("browser_download_url", "")
+                            if (assetUrl.endsWith(".apk")) {
+                                downloadUrl = assetUrl
+                                break
+                            }
+                        }
+                    }
+
+                    if (!isFinishing && !isDestroyed) {
+                        MaterialAlertDialogBuilder(this@MainActivity)
+                            .setTitle("New Update Available (v$latestVer)")
+                            .setMessage("A newer version of YTDownloader is available on GitHub. You can update now or continue using the current version.")
+                            .setPositiveButton("Update Now") { _, _ ->
+                                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)))
+                            }
+                            .setNegativeButton("Later", null)
+                            .show()
+                    }
+                }
+            } catch (_: Exception) {
+                // Silent fail if offline or rate-limited
             }
         }
     }
